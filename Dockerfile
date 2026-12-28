@@ -1,3 +1,12 @@
+# ── Fork addition (ferrandj/mornye-python): Gluetun binary ──
+# Gluetun (pinned) provides the optional built-in VPN client: when
+# MORNYE_VPN_ENABLED=1, docker-entrypoint.sh starts it before Mornye so
+# ALL of the container's traffic (app, extensions, MCP) leaves through
+# the configured VPN (Proton VPN + WireGuard by default), fail-closed.
+# Only the static binary is copied; its runtime helpers (iptables,
+# iproute2) are installed with the system packages below.
+FROM qmcgaw/gluetun:v3.41.4 AS gluetun
+
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -23,6 +32,8 @@ RUN apt-get update \
         tini \
         procps \
         ca-certificates \
+        iptables \
+        iproute2 \
         ffmpeg \
         flac \
         nodejs \
@@ -56,6 +67,12 @@ RUN python3 -m pip install --no-cache-dir .
 # is started next to --web by docker-entrypoint.sh. One image, one
 # container: Mornye + extensions + MCP.
 RUN python3 -m pip install --no-cache-dir -r /app/mcp/requirements.txt
+
+# ── Fork addition: the Gluetun binary from the stage above, plus the
+# directory it keeps its runtime state in. Inert unless MORNYE_VPN_ENABLED=1
+# (see docker-entrypoint.sh and VPN.md).
+COPY --from=gluetun /gluetun /usr/local/bin/gluetun
+RUN mkdir -p /gluetun
 
 # CloakBrowser, the Chromium build the Flacora extensions pin (amd64 and
 # arm64), downloaded from its GitHub release and checked against its SHA-256

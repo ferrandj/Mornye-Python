@@ -32,6 +32,100 @@ set -e
 : "${MORNYE_DATA_DIR:=${HOME:-/home/mornye}/.mornye}"
 export MORNYE_DATA_DIR
 
+# ==============================================================================
+# [VPN] — fork addition (ferrandj/mornye-python): optional built-in VPN.
+#
+# When MORNYE_VPN_ENABLED=1, the bundled Gluetun client (see Dockerfile)
+# is started AS ROOT, before Mornye, and Mornye only starts once
+# Gluetun's firewall is in place: all of the container's traffic — the
+# app, its extensions, the MCP server — then leaves through the VPN, and
+# if the VPN cannot start the container exits instead of running
+# unprotected (fail-closed). Default provider is Proton VPN over
+# WireGuard; what it needs from the environment:
+#
+#   WIREGUARD_PRIVATE_KEY   the PrivateKey of a Proton WireGuard config
+#   WIREGUARD_ADDRESSES     its Address (e.g. 10.2.0.2/32)
+#   MORNYE_VPN_COUNTRIES    optional SERVER_COUNTRIES filter for Gluetun
+#   MORNYE_VPN_PROVIDER     Gluetun provider name (default protonvpn)
+#
+# The container must start as root (the default) and be given NET_ADMIN
+# and /dev/net/tun — see VPN.md. With MORNYE_VPN_ENABLED unset or 0, none
+# of this runs and the container behaves exactly as upstream.
+# ==============================================================================
+vpn_enabled() {
+  case "${MORNYE_VPN_ENABLED:-0}" in
+    1 | true | TRUE | yes | YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+vpn_control_up() {
+  python3 - << 'PYEOF' 2>/dev/null
+import urllib.request, urllib.error
+try:
+    urllib.request.urlopen("http://127.0.0.1:9999/v1/publicip/ip", timeout=2)
+    up = True
+except urllib.error.HTTPError:
+    up = True  # any HTTP answer means the control server is listening
+except Exception:
+    up = False
+raise SystemExit(0 if up else 1)
+PYEOF
+}
+
+vpn_public_ip() {
+  python3 - << 'PYEOF' 2>/dev/null
+import json, urllib.request
+try:
+    with urllib.request.urlopen("http://127.0.0.1:9999/v1/publicip/ip", timeout=5) as r:
+        print(json.load(r).get("public_ip") or "")
+except Exception:
+    print("")
+PYEOF
+}
+
+start_gluetun() {
+  if [ -z "${WIREGUARD_PRIVATE_KEY:-}" ] || [ -z "${WIREGUARD_ADDRESSES:-}" ]; then
+    echo "mornye: MORNYE_VPN_ENABLED=1 but WIREGUARD_PRIVATE_KEY / WIREGUARD_ADDRESSES are not set." >&2
+    echo "mornye: create a WireGuard configuration in your Proton account and pass both values (see VPN.md)." >&2
+    return 1
+  fi
+  echo "mornye: starting the built-in VPN (Gluetun, provider ${MORNYE_VPN_PROVIDER:-protonvpn}, WireGuard)…"
+  export VPN_SERVICE_PROVIDER="${MORNYE_VPN_PROVIDER:-protonvpn}"
+  export VPN_TYPE=wireguard
+  export HTTP_CONTROL_SERVER_ADDRESS="127.0.0.1:9999"
+  export FIREWALL_INPUT_PORTS="8000,3000"
+  if [ -n "${MORNYE_VPN_COUNTRIES:-}" ]; then
+    export SERVER_COUNTRIES="$MORNYE_VPN_COUNTRIES"
+  fi
+  /usr/local/bin/gluetun > /tmp/gluetun.log 2>&1 &
+  gluetun_pid=$!
+  # Gluetun applies its blocking firewall before connecting, so once it
+  # answers, no traffic can leak: safe to proceed. Fail closed otherwise.
+  waited=0
+  while [ "$waited" -lt 90 ]; do
+    if ! kill -0 "$gluetun_pid" 2>/dev/null; then
+      echo "mornye: Gluetun exited during startup; last log lines:" >&2
+      tail -n 20 /tmp/gluetun.log >&2 || true
+      return 1
+    fi
+    if vpn_control_up; then
+      pub_ip="$(vpn_public_ip)"
+      if [ -n "$pub_ip" ]; then
+        echo "mornye: VPN is up — the container's public IP is now $pub_ip."
+      else
+        echo "mornye: VPN client is up (public IP not confirmed yet; egress stays blocked until the tunnel carries traffic)."
+      fi
+      return 0
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  echo "mornye: Gluetun did not come up within 90s; last log lines:" >&2
+  tail -n 20 /tmp/gluetun.log >&2 || true
+  return 1
+}
+
 # GUID is a common misspelling of PGID; honour it rather than silently fall
 # back to 1000 (issue #306).
 : "${PGID:=${GUID:-}}"
@@ -64,6 +158,10 @@ if [ "$(id -u)" = "0" ]; then
       mkdir -p "$dir" 2>/dev/null || true
       chown "$run_uid:$run_gid" "$dir" 2>/dev/null || true
     done
+    if vpn_enabled; then
+      start_gluetun || exit 1
+      export MORNYE_VPN_STARTED=1
+    fi
     exec setpriv --reuid "$run_uid" --regid "$run_gid" --clear-groups "$0" "$@"
   fi
 elif [ -n "${PUID:-}${PGID:-}" ] \
@@ -74,6 +172,21 @@ elif [ -n "${PUID:-}${PGID:-}" ] \
   echo "mornye: PUID/PGID ask for ${PUID:-$(id -u)}:${PGID:-$(id -g)}, but the container" >&2
   echo "mornye: was started as $(id -u):$(id -g) (a \`user:\` / --user setting), which wins." >&2
   echo "mornye: Remove \`user:\` to let PUID/PGID apply, or set it to the same IDs." >&2
+fi
+
+# [VPN] final pass: the root pass above starts Gluetun before dropping
+# privileges. If that never happened (PUID=0 keeps a single root pass;
+# a `user:` start can never set up a tunnel), start it here as root or
+# refuse to run unprotected.
+if vpn_enabled && [ -z "${MORNYE_VPN_STARTED:-}" ]; then
+  if [ "$(id -u)" = "0" ]; then
+    start_gluetun || exit 1
+    export MORNYE_VPN_STARTED=1
+  else
+    echo "mornye: MORNYE_VPN_ENABLED=1 but the VPN was not started: the container" >&2
+    echo "mornye: must start as root (no \`user:\` setting) so Gluetun can set up the tunnel." >&2
+    exit 1
+  fi
 fi
 
 # An arbitrary UID has no home of its own, and /home/mornye belongs to UID
