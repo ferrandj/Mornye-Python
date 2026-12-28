@@ -1,50 +1,77 @@
-# Built-in VPN (fork addition)
+# VPN via a companion Gluetun container (fork addition)
 
-This fork can route **all** of the container's traffic — the Mornye app,
-its extensions and the bundled MCP server — through a VPN, using a
-[Gluetun](https://github.com/qdm12/gluetun) client (pinned version, see
-the `Dockerfile`) that is started by `docker-entrypoint.sh` before
-Mornye. It is **off by default**; with it off, the image behaves exactly
-like upstream.
+Mornye can route **all** of its traffic — the app, its extensions and
+the bundled MCP server — through a VPN. The VPN client is **not**
+bundled in this image: [Gluetun](https://github.com/qdm12/gluetun)
+runs in its **own container** (its official image, built for exactly
+that), and Mornye shares Gluetun's network namespace, so everything
+Mornye sends or receives passes through the tunnel.
 
-Fail-closed by design: Gluetun applies its blocking firewall before it
-connects, and the entrypoint refuses to start Mornye if the VPN client
-cannot come up. If the tunnel drops, Gluetun's firewall keeps blocking
-egress — the container never falls back to the direct connection.
+Fail-closed, twice over:
 
-## Enabling it (Proton VPN, WireGuard)
+- Gluetun applies its blocking firewall before it connects, and keeps
+  blocking egress if the tunnel drops — no fallback to the direct
+  connection inside the shared namespace.
+- Mornye's entrypoint supervises the tunnel (web mode): Mornye only
+  starts once Gluetun's control server reports a public IP, and a
+  watchdog checks the tunnel every 15 s and **stops Mornye** if it
+  stays down (3 consecutive failures). Asking for a VPN without the
+  companion container (`MORNYE_VPN_ENABLED=1` without
+  `MORNYE_VPN_EXTERNAL=1`) makes the container exit with an
+  explanation instead of running unprotected.
+
+## Setup (Proton VPN, WireGuard)
 
 1. In your Proton account (`account.proton.me` → *Downloads* →
    *WireGuard configuration*), create a configuration and note the two
    values from its `[Interface]` section: `PrivateKey` and `Address`.
-   (Gluetun picks the actual server itself from Proton's server list;
-   the optional country filter below replaces the per-server choice.)
-2. Give the container the privileges a tunnel needs, plus the settings:
+   Gluetun picks the actual server itself from Proton's server list;
+   `SERVER_COUNTRIES` on the Gluetun service can narrow the choice.
+2. Run the two services together — the published ports move to the
+   Gluetun service (Docker publishes them on the namespace owner):
 
 ```yaml
 services:
-  mornye:
+  gluetun:
+    image: qmcgaw/gluetun:v3.41.4
+    restart: unless-stopped
     cap_add:
       - NET_ADMIN
     devices:
       - /dev/net/tun:/dev/net/tun
     environment:
-      MORNYE_VPN_ENABLED: "1"
-      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}   # keep this in a secret/env file
+      VPN_SERVICE_PROVIDER: protonvpn
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}   # secret/env file
       WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES}       # e.g. 10.2.0.2/32
-      # MORNYE_VPN_COUNTRIES: Switzerland              # optional
-      # MORNYE_VPN_PROVIDER: protonvpn                 # default; any Gluetun provider works
+      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:9999
+      # SERVER_COUNTRIES: France                        # optional
+    ports:
+      - "127.0.0.1:10461:8000"   # Mornye web UI
+      - "127.0.0.1:10462:3000"   # Mornye MCP
+
+  mornye:
+    image: ghcr.io/ferrandj/mornye-python:latest
+    network_mode: service:gluetun
+    depends_on:
+      - gluetun
+    environment:
+      MORNYE_VPN_ENABLED: "1"
+      MORNYE_VPN_EXTERNAL: "1"
+      # …plus Mornye's own settings (MORNYE_WEB_TOKEN, directories…)
 ```
 
-3. Start the container as root (the default — do **not** use a `user:`
-   setting; the entrypoint needs one root pass to set the tunnel up,
-   then drops to PUID:PGID as usual).
+Notes:
 
-On startup the container log shows either
-`mornye: VPN is up — the container's public IP is now <ip>.` or an error
-with the last Gluetun log lines. Gluetun's own log is kept at
-`/tmp/gluetun.log` inside the container, and its control server listens
-on `127.0.0.1:9999` (container-local only).
+- The control server address must stay `127.0.0.1:9999`: Mornye's
+  status endpoint and watchdog query it there, over the shared
+  loopback.
+- `depends_on` only orders the starts; the entrypoint's wait absorbs
+  the difference (up to ~3 minutes) and Mornye serves nothing before
+  the tunnel is confirmed.
+- If the Gluetun container is recreated, recreate Mornye too — a
+  shared network namespace dies with its owner (a plain stack
+  redeploy does this for you).
 
 ## Seeing the VPN state
 
@@ -56,17 +83,3 @@ on `127.0.0.1:9999` (container-local only).
   (`enabled`, `running`, `provider`, `public_ip`, `country`, `city`,
   `organization`, `error`).
 - **MCP**: the bundled MCP server exposes it as the `vpn_status` tool.
-
-Notes:
-
-- WireGuard only in this integration (`VPN_TYPE` is forced); the
-  provider defaults to Proton VPN but any Gluetun WireGuard provider
-  works through `MORNYE_VPN_PROVIDER` and its usual Gluetun variables.
-- The web UI (8000) and the MCP server (3000) stay reachable through the
-  published ports: the entrypoint passes them to Gluetun as
-  `FIREWALL_INPUT_PORTS`.
-- `NET_ADMIN` + `/dev/net/tun` are a real privilege increase for this
-  container. That is the price of an in-container tunnel; if you would
-  rather not pay it, run Gluetun as a separate container and share its
-  network namespace instead (`network_mode: service:gluetun`) — the
-  built-in client is a convenience, not a requirement.

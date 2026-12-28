@@ -1,12 +1,3 @@
-# ── Fork addition (ferrandj/mornye-python): Gluetun binary ──
-# Gluetun (pinned) provides the optional built-in VPN client: when
-# MORNYE_VPN_ENABLED=1, docker-entrypoint.sh starts it before Mornye so
-# ALL of the container's traffic (app, extensions, MCP) leaves through
-# the configured VPN (Proton VPN + WireGuard by default), fail-closed.
-# Only the static binary is copied; its runtime helpers (iptables,
-# iproute2) are installed with the system packages below.
-FROM qmcgaw/gluetun:v3.41.4 AS gluetun
-
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -32,9 +23,6 @@ RUN apt-get update \
         tini \
         procps \
         ca-certificates \
-        iptables \
-        iproute2 \
-        openvpn \
         ffmpeg \
         flac \
         nodejs \
@@ -69,22 +57,10 @@ RUN python3 -m pip install --no-cache-dir .
 # container: Mornye + extensions + MCP.
 RUN python3 -m pip install --no-cache-dir -r /app/mcp/requirements.txt
 
-# ── Fork addition: the Gluetun binary from the stage above, plus the
-# directory it keeps its runtime state in. Inert unless MORNYE_VPN_ENABLED=1
-# (see docker-entrypoint.sh and VPN.md).
-COPY --from=gluetun /gluetun-entrypoint /usr/local/bin/gluetun
-# In the Gluetun image, /gluetun is a DIRECTORY (its data dir) and the
-# binary is /gluetun-entrypoint. Copying /gluetun by mistake produced an
-# empty directory here and a "Permission denied" at startup (v1.2.0 and
-# v1.2.1). Fail the build unless what landed is an executable FILE.
-RUN chmod 755 /usr/local/bin/gluetun && test -f /usr/local/bin/gluetun && test -x /usr/local/bin/gluetun
-RUN mkdir -p /gluetun
-# Gluetun is Alpine-born and refuses to start on this Debian image until
-# it can read its version banner file /etc/alpine-release (it only feeds
-# a startup version print; the value matches Gluetun's own base image).
-# Its banner also probes the openvpn binary, installed above for that
-# reason (and usable later; the VPN here runs on WireGuard).
-RUN printf '3.22\n' > /etc/alpine-release
+# ── Fork note: no VPN client is bundled in this image. The VPN runs in
+# a companion Gluetun container sharing this container's network
+# namespace; docker-entrypoint.sh supervises that tunnel when
+# MORNYE_VPN_EXTERNAL=1 (see VPN.md).
 
 # CloakBrowser, the Chromium build the Flacora extensions pin (amd64 and
 # arm64), downloaded from its GitHub release and checked against its SHA-256
