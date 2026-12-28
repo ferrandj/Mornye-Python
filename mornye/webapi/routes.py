@@ -841,10 +841,21 @@ def _library_routes(router: APIRouter, deps: ApiDeps) -> None:
         return LibraryDuplicatesResponse(**report.to_dict(), database=database)
 
 
+def _vpn_routes(router: APIRouter) -> None:
+    """Built-in VPN status. Fork addition (ferrandj/mornye-python)."""
+
+    @router.get("/vpn/status", summary="Status of the built-in VPN client")
+    async def vpn_status() -> dict:
+        from .vpn_status import get_vpn_status
+
+        return await run_in_threadpool(get_vpn_status)
+
+
 def build_v1_router(deps: ApiDeps) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["v1"], route_class=_ErrorShapeRoute)
 
     _instance_routes(router, deps)
+    _vpn_routes(router)
     _metadata_routes(router)
     _download_routes(router, deps)
     _csv_routes(router)

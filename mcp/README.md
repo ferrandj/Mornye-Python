@@ -5,11 +5,12 @@ Serveur MCP livré **dans la même image** que Mornye-Python : le
 même conteneur. Il parle à l'API REST `/api/v1` de Mornye en loopback
 (`http://127.0.0.1:8000`) et écoute sur le port **3000** (chemin `/mcp`).
 
-## Outils (11, lecture et analyse uniquement)
+## Outils (12, lecture et analyse uniquement)
 
 | Outil | Endpoint Mornye | Effet |
 | --- | --- | --- |
 | `mornye_info` | `GET /api/v1/info` | version, mode, authentification |
+| `vpn_status` | `GET /api/v1/vpn/status` | VPN intégré : activé ?, tunnel ?, IP et pays de sortie |
 | `resolve_url` | `POST /api/v1/resolve` | lien → pistes et métadonnées, ne télécharge rien |
 | `search_tracks` | `GET /api/v1/search` | recherche catalogue |
 | `resolve_csv` | `POST /api/v1/csv/resolve` | CSV de titres → liens, ne télécharge rien |

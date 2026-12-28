@@ -46,6 +46,17 @@ with the last Gluetun log lines. Gluetun's own log is kept at
 `/tmp/gluetun.log` inside the container, and its control server listens
 on `127.0.0.1:9999` (container-local only).
 
+## Seeing the VPN state
+
+- **Web GUI**: a badge at the bottom-right of the window shows the state
+  at all times — grey « VPN désactivé », green « VPN actif · provider ·
+  exit IP · country », red « VPN en erreur » — refreshed every 30 s
+  (`mornye/frontend/vpn-badge.js`).
+- **API**: `GET /api/v1/vpn/status` returns the same state as JSON
+  (`enabled`, `running`, `provider`, `public_ip`, `country`, `city`,
+  `organization`, `error`).
+- **MCP**: the bundled MCP server exposes it as the `vpn_status` tool.
+
 Notes:
 
 - WireGuard only in this integration (`VPN_TYPE` is forced); the

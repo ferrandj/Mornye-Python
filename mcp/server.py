@@ -67,6 +67,15 @@ async def mornye_info() -> str:
     return await _get("/api/v1/info")
 
 
+@mcp.tool()
+async def vpn_status() -> str:
+    """État du client VPN intégré (Gluetun) : activé ou non, tunnel en
+    marche ou non, fournisseur, adresse IP publique de sortie, pays et
+    ville de sortie. Permet de vérifier que le trafic de Mornye passe
+    bien par le VPN (Proton VPN par défaut) avant un téléchargement."""
+    return await _get("/api/v1/vpn/status")
+
+
 # ── Métadonnées (ne télécharge rien) ─────────────────────────────────────
 
 
