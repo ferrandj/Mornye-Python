@@ -59,6 +59,17 @@ vpn_enabled() {
   esac
 }
 
+# MORNYE_VPN_EXTERNAL=1: the tunnel is provided by a separate Gluetun
+# container sharing this network namespace (network_mode: service:gluetun).
+# The bundled client must NOT start; the status endpoint still reports the
+# VPN through the shared control server.
+vpn_external() {
+  case "${MORNYE_VPN_EXTERNAL:-0}" in
+    1 | true | TRUE | yes | YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 vpn_control_up() {
   python3 - << 'PYEOF' 2>/dev/null
 import urllib.request, urllib.error
@@ -164,7 +175,7 @@ if [ "$(id -u)" = "0" ]; then
       mkdir -p "$dir" 2>/dev/null || true
       chown "$run_uid:$run_gid" "$dir" 2>/dev/null || true
     done
-    if vpn_enabled; then
+    if vpn_enabled && ! vpn_external; then
       start_gluetun || exit 1
       export MORNYE_VPN_STARTED=1
     fi
@@ -184,7 +195,7 @@ fi
 # privileges. If that never happened (PUID=0 keeps a single root pass;
 # a `user:` start can never set up a tunnel), start it here as root or
 # refuse to run unprotected.
-if vpn_enabled && [ -z "${MORNYE_VPN_STARTED:-}" ]; then
+if vpn_enabled && ! vpn_external && [ -z "${MORNYE_VPN_STARTED:-}" ]; then
   if [ "$(id -u)" = "0" ]; then
     start_gluetun || exit 1
     export MORNYE_VPN_STARTED=1
