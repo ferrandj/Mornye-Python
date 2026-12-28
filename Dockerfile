@@ -71,11 +71,12 @@ RUN python3 -m pip install --no-cache-dir -r /app/mcp/requirements.txt
 # ── Fork addition: the Gluetun binary from the stage above, plus the
 # directory it keeps its runtime state in. Inert unless MORNYE_VPN_ENABLED=1
 # (see docker-entrypoint.sh and VPN.md).
-COPY --from=gluetun /gluetun /usr/local/bin/gluetun
-# The binary lands without its executable bit when copied across stages
-# (seen live on v1.2.0: "Permission denied" at startup). Set it, and fail
-# the build if the binary is not executable.
-RUN chmod 755 /usr/local/bin/gluetun && test -x /usr/local/bin/gluetun
+COPY --from=gluetun /gluetun-entrypoint /usr/local/bin/gluetun
+# In the Gluetun image, /gluetun is a DIRECTORY (its data dir) and the
+# binary is /gluetun-entrypoint. Copying /gluetun by mistake produced an
+# empty directory here and a "Permission denied" at startup (v1.2.0 and
+# v1.2.1). Fail the build unless what landed is an executable FILE.
+RUN chmod 755 /usr/local/bin/gluetun && test -f /usr/local/bin/gluetun && test -x /usr/local/bin/gluetun
 RUN mkdir -p /gluetun
 
 # CloakBrowser, the Chromium build the Flacora extensions pin (amd64 and
