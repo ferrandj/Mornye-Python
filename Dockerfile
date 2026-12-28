@@ -72,6 +72,10 @@ RUN python3 -m pip install --no-cache-dir -r /app/mcp/requirements.txt
 # directory it keeps its runtime state in. Inert unless MORNYE_VPN_ENABLED=1
 # (see docker-entrypoint.sh and VPN.md).
 COPY --from=gluetun /gluetun /usr/local/bin/gluetun
+# The binary lands without its executable bit when copied across stages
+# (seen live on v1.2.0: "Permission denied" at startup). Set it, and fail
+# the build if the binary is not executable.
+RUN chmod 755 /usr/local/bin/gluetun && test -x /usr/local/bin/gluetun
 RUN mkdir -p /gluetun
 
 # CloakBrowser, the Chromium build the Flacora extensions pin (amd64 and
