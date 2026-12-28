@@ -94,6 +94,12 @@ start_gluetun() {
   export VPN_SERVICE_PROVIDER="${MORNYE_VPN_PROVIDER:-protonvpn}"
   export VPN_TYPE=wireguard
   export HTTP_CONTROL_SERVER_ADDRESS="127.0.0.1:9999"
+  # Gluetun v3.41.4 panics with a nil-pointer dereference in its pprof
+  # setup when these rates are unset (they have no built-in default).
+  # 0 disables profiling; the values only need to exist.
+  export PPROF_ENABLED="${PPROF_ENABLED:-false}"
+  export PPROF_BLOCK_PROFILE_RATE="${PPROF_BLOCK_PROFILE_RATE:-0}"
+  export PPROF_MUTEX_PROFILE_RATE="${PPROF_MUTEX_PROFILE_RATE:-0}"
   export FIREWALL_INPUT_PORTS="8000,3000"
   if [ -n "${MORNYE_VPN_COUNTRIES:-}" ]; then
     export SERVER_COUNTRIES="$MORNYE_VPN_COUNTRIES"
