@@ -10,6 +10,10 @@ Configuration par variables d'environnement :
   MORNYE_API_URL    base de l'instance Mornye (défaut http://127.0.0.1:8000,
                     le mode embarqué dans le même conteneur)
   MORNYE_WEB_TOKEN  jeton --web-token de l'instance, si activé (optionnel)
+  MCP_API_KEY       si défini, le serveur MCP exige cette clé en en-tête
+                    « Authorization: Bearer <clé> » sur chaque requête
+                    (optionnel ; sans clé, le serveur reste ouvert, à ne
+                    utiliser que sur un réseau de confiance)
 """
 
 import json
@@ -214,4 +218,41 @@ async def find_library_duplicates(
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    _api_key = os.environ.get("MCP_API_KEY", "").strip()
+    if _api_key:
+        # Optional shared-secret gate (fork addition): when MCP_API_KEY is
+        # set, every HTTP request must present it as a Bearer token.
+        # Pure ASGI middleware so SSE/streaming responses pass through
+        # untouched.
+        import hmac
+
+        import uvicorn
+        from starlette.responses import JSONResponse
+
+        class _ApiKeyMiddleware:
+            def __init__(self, app):
+                self.app = app
+
+            async def __call__(self, scope, receive, send):
+                if scope["type"] == "http":
+                    headers = dict(scope.get("headers") or [])
+                    auth = headers.get(b"authorization", b"").decode("latin-1")
+                    presented = auth[7:] if auth.startswith("Bearer ") else ""
+                    if not hmac.compare_digest(presented, _api_key):
+                        response = JSONResponse(
+                            {
+                                "error": "unauthorized",
+                                "message": "A valid MCP_API_KEY Bearer token is required",
+                            },
+                            status_code=401,
+                            headers={"WWW-Authenticate": "Bearer"},
+                        )
+                        await response(scope, receive, send)
+                        return
+                await self.app(scope, receive, send)
+
+        _app = mcp.streamable_http_app()
+        _app.add_middleware(_ApiKeyMiddleware)
+        uvicorn.run(_app, host="0.0.0.0", port=3000)
+    else:
+        mcp.run(transport="streamable-http")
