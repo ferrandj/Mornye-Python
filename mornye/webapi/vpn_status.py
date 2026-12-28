@@ -46,7 +46,9 @@ def get_vpn_status() -> dict[str, Any]:
     status: dict[str, Any] = {
         "enabled": enabled,
         "running": False,
-        "provider": os.environ.get("MORNYE_VPN_PROVIDER", "protonvpn") if enabled else None,
+        "provider": (
+            os.environ.get("MORNYE_VPN_PROVIDER", "protonvpn") if enabled else None
+        ),
         "public_ip": None,
         "country": None,
         "city": None,
