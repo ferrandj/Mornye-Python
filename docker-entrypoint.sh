@@ -123,6 +123,14 @@ fi
 # ==============================================================================
 for arg in "$@"; do
   if [ "$arg" = "--web" ]; then
+    # Fork addition (ferrandj/mornye-python): start the bundled mornye-mcp
+    # server next to the web app, in the same container. This point of the
+    # script is already running as the unprivileged PUID:PGID user (the
+    # root pass above re-exec'd through setpriv), so the MCP server runs
+    # unprivileged too. It talks to the web app over loopback.
+    if [ -f /app/mcp/server.py ]; then
+      MORNYE_API_URL="http://127.0.0.1:8000" python3 /app/mcp/server.py &
+    fi
     exec python /app/launcher.py "$@"
   fi
 done
