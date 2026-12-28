@@ -42,7 +42,7 @@ export MORNYE_DATA_DIR
 #
 # With MORNYE_VPN_ENABLED=1 and MORNYE_VPN_EXTERNAL=1, the web mode of
 # this entrypoint is fail-closed about that tunnel:
-#   - Mornye only starts once Gluetun's control server (127.0.0.1:9999,
+#   - Mornye only starts once Gluetun's control server (127.0.0.1:8001,
 #     reached over the shared namespace) reports a public IP;
 #   - a watchdog then checks the tunnel every 15s and kills Mornye if
 #     it stays down (3 consecutive failures).
@@ -75,7 +75,7 @@ vpn_tunnel_up() {
   python3 - << 'PYEOF' 2>/dev/null
 import json, urllib.request
 try:
-    with urllib.request.urlopen("http://127.0.0.1:9999/v1/publicip/ip", timeout=3) as r:
+    with urllib.request.urlopen("http://127.0.0.1:8001/v1/publicip/ip", timeout=3) as r:
         ip = json.load(r).get("public_ip") or ""
 except Exception:
     ip = ""

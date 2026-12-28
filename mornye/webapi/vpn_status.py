@@ -2,7 +2,7 @@
 
 Status of the optional built-in VPN client (Gluetun — see VPN.md and
 docker-entrypoint.sh). When the VPN is enabled, the entrypoint runs
-Gluetun's control server on 127.0.0.1:9999 inside the container; this
+Gluetun's control server on 127.0.0.1:8001 inside the container; this
 module asks it where the container's traffic currently exits, so the
 web GUI (badge in mornye/frontend/vpn-badge.js) and the MCP server
 (`vpn_status` tool) can show whether the VPN is actually in use.
@@ -18,7 +18,7 @@ import os
 import urllib.request
 from typing import Any
 
-_CONTROL_BASE = "http://127.0.0.1:9999/v1"
+_CONTROL_BASE = "http://127.0.0.1:8001/v1"
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
@@ -71,5 +71,5 @@ def get_vpn_status() -> dict[str, Any]:
         if not status["running"]:
             status["error"] = "Gluetun answers but the tunnel is not running."
     else:
-        status["error"] = "Gluetun control server unreachable (127.0.0.1:9999)."
+        status["error"] = "Gluetun control server unreachable (127.0.0.1:8001)."
     return status

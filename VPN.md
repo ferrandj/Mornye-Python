@@ -44,7 +44,7 @@ services:
       VPN_TYPE: wireguard
       WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}   # secret/env file
       WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES}       # e.g. 10.2.0.2/32
-      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:9999
+      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:8001
       # SERVER_COUNTRIES: France                        # optional
     ports:
       - "127.0.0.1:10461:8000"   # Mornye web UI
@@ -63,7 +63,8 @@ services:
 
 Notes:
 
-- The control server address must stay `127.0.0.1:9999`: Mornye's
+- The control server address must stay `127.0.0.1:8001` (Gluetun's own default;
+  port 9999 is Gluetun's internal healthcheck server and would collide): Mornye's
   status endpoint and watchdog query it there, over the shared
   loopback.
 - `depends_on` only orders the starts; the entrypoint's wait absorbs
