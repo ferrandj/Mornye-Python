@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """mornye-mcp — serveur MCP au-dessus de l'API REST de Mornye-Python (/api/v1).
 
-Outils volontairement limités à la lecture et à l'analyse :
-recherche, métadonnées, résolution de liens, état des jobs, historique,
-statistiques, santé des extensions, scan qualité et doublons de la
-bibliothèque. Il n'y a PAS d'outil pour lancer un téléchargement
-(POST /api/v1/downloads n'est pas exposé) : les téléchargements se lancent
-depuis l'interface web de Mornye, par l'utilisateur.
+Lecture et analyse : recherche, métadonnées, résolution de liens, état des
+jobs, historique, statistiques, santé des extensions, scan qualité et
+doublons de la bibliothèque. Un seul outil agit sur l'instance :
+start_download, qui met un lien en téléchargement (POST /api/v1/downloads).
 
 Configuration par variables d'environnement :
   MORNYE_API_URL    base de l'instance Mornye (défaut http://127.0.0.1:8000,
@@ -16,9 +14,11 @@ Configuration par variables d'environnement :
 
 import json
 import os
+from typing import Literal
 
 import httpx
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 BASE = os.environ.get("MORNYE_API_URL", "http://127.0.0.1:8000").rstrip("/")
 TOKEN = os.environ.get("MORNYE_WEB_TOKEN", "")
@@ -42,9 +42,7 @@ async def _get(path: str, params: dict | None = None) -> str:
 
 async def _post(path: str, payload: dict) -> str:
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        resp = await client.post(
-            f"{BASE}{path}", params=_params(), json=payload
-        )
+        resp = await client.post(f"{BASE}{path}", params=_params(), json=payload)
     return _render(resp)
 
 
@@ -99,7 +97,49 @@ async def resolve_csv(content: str, name: str = "wishlist.csv") -> str:
     return await _post("/api/v1/csv/resolve", {"content": content, "name": name})
 
 
-# ── Téléchargements : lecture seule (état, historique, stats) ────────────
+# ── Téléchargements ──────────────────────────────────────────────────────
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=False, destructiveHint=False, idempotentHint=False
+    )
+)
+async def start_download(
+    url: str,
+    quality: (
+        Literal["HI_RES_LOSSLESS", "HI_RES", "LOSSLESS", "HIGH", "LOW", "DOLBY_ATMOS"]
+        | None
+    ) = None,
+    services: list[str] | None = None,
+) -> str:
+    """Lance le téléchargement d'un lien (piste, album ou playlist) sur l'instance.
+
+    À n'appeler que si l'utilisateur demande de télécharger. Il faut un lien :
+    pour un titre, passer d'abord par search_tracks ; un album ou une playlist
+    entière se télécharge en entier (resolve_url en donne le contenu).
+
+    Sans quality ni services, les réglages enregistrés dans Mornye
+    s'appliquent. Les fichiers vont dans le dossier de téléchargement de
+    l'instance. Répond tout de suite avec un job, sans attendre la fin :
+    suivre son id avec get_download_job (done, failed…). Ne pas relancer un
+    lien dont le job est encore en cours."""
+    url = url.strip()
+    if not url.lower().startswith(("https://", "http://", "spotify:")):
+        return json.dumps(
+            {
+                "error": "Il faut un lien, pas un titre.",
+                "detail": "Trouver le lien avec search_tracks, puis réessayer.",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    payload: dict = {"url": url}
+    if quality:
+        payload["quality"] = quality
+    if services:
+        payload["services"] = services
+    return await _post("/api/v1/downloads", payload)
 
 
 @mcp.tool()

@@ -298,6 +298,34 @@ def _saved_layout(api: Any) -> dict[str, Any]:
     return saved_output_layout(settings)
 
 
+def _saved_download_choices(api: Any) -> dict[str, Any]:
+    """Quality, services and folder a request that names none should get.
+
+    The application job service starts from MornyeConfig(), which knows none
+    of them: files went to ./Downloads under the working directory
+    (/app/Downloads in the Docker image, outside the mounted volume), always
+    asking for LOSSLESS from the built-in service order.
+    """
+    load = getattr(api, "load_settings", None)
+    settings = (load() if callable(load) else None) or {}
+    choices: dict[str, Any] = {}
+    if settings.get("quality"):
+        choices["quality"] = settings["quality"]
+    saved = settings.get("services")
+    if isinstance(saved, (list, tuple)):
+        services = [str(s) for s in saved if str(s).strip()]
+        preferred = settings.get("preferred_service")
+        if preferred in services:
+            services.remove(preferred)
+            services.insert(0, preferred)
+        if services:
+            choices["services"] = services
+    folder = getattr(api, "download_dir", None)
+    if folder:
+        choices["output_dir"] = str(folder)
+    return choices
+
+
 def _download_routes(router: APIRouter, deps: ApiDeps) -> None:
     """Downloads: jobs, their history and statistics. Split out of build_v1_router (M2)."""
     # ── Downloads ─────────────────────────────────────────────────────────
@@ -319,13 +347,17 @@ def _download_routes(router: APIRouter, deps: ApiDeps) -> None:
         api = deps.api_for(request)
 
         if deps.adapter is not None and not deps.multiuser and deps.job_queue is None:
+            saved = _saved_download_choices(api)
+            quality = payload.quality
+            if "quality" not in payload.model_fields_set:
+                quality = saved.get("quality", quality)
             response = await deps.adapter.submit_download(
                 {
                     "url": payload.url,
                     "sources": [payload.url],
-                    "quality": payload.quality,
-                    "services": payload.services,
-                    "output_dir": payload.output_dir,
+                    "quality": quality,
+                    "services": payload.services or saved.get("services"),
+                    "output_dir": payload.output_dir or saved.get("output_dir"),
                     "network_destination_id": payload.network_destination_id,
                     "output_layout": _saved_layout(api),
                 }

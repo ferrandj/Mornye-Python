@@ -52,7 +52,7 @@ RUN python3 -m pip install --no-cache-dir .
 
 # ── Fork addition (ferrandj/mornye-python): bundled mornye-mcp server ──
 # The MCP server lives in mcp/ (copied above with the rest of the tree).
-# It wraps this app's own REST API (/api/v1) in read-only MCP tools and
+# It wraps this app's own REST API (/api/v1) in MCP tools and
 # is started next to --web by docker-entrypoint.sh. One image, one
 # container: Mornye + extensions + MCP.
 RUN python3 -m pip install --no-cache-dir -r /app/mcp/requirements.txt

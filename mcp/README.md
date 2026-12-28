@@ -5,7 +5,7 @@ Serveur MCP livré **dans la même image** que Mornye-Python : le
 même conteneur. Il parle à l'API REST `/api/v1` de Mornye en loopback
 (`http://127.0.0.1:8000`) et écoute sur le port **3000** (chemin `/mcp`).
 
-## Outils (12, lecture et analyse uniquement)
+## Outils (13)
 
 | Outil | Endpoint Mornye | Effet |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ même conteneur. Il parle à l'API REST `/api/v1` de Mornye en loopback
 | `resolve_url` | `POST /api/v1/resolve` | lien → pistes et métadonnées, ne télécharge rien |
 | `search_tracks` | `GET /api/v1/search` | recherche catalogue |
 | `resolve_csv` | `POST /api/v1/csv/resolve` | CSV de titres → liens, ne télécharge rien |
+| `start_download` | `POST /api/v1/downloads` | **lance le téléchargement** d'un lien, répond avec un job à suivre |
 | `list_download_jobs` | `GET /api/v1/downloads` | jobs de l'instance |
 | `get_download_job` | `GET /api/v1/downloads/{id}` | détail d'un job |
 | `download_history` | `GET /api/v1/history` | ce qui a été téléchargé |
@@ -22,9 +23,16 @@ même conteneur. Il parle à l'API REST `/api/v1` de Mornye en loopback
 | `scan_library_quality` | `POST /api/v1/library/scan` | fichiers sous la qualité cible (lecture seule) |
 | `find_library_duplicates` | `POST /api/v1/library/duplicates` | doublons d'enregistrement (lecture seule) |
 
-Il n'y a volontairement **aucun outil de téléchargement**
-(`POST /api/v1/downloads` n'est pas exposé, ni pause/reprise/annulation) :
-les téléchargements se lancent depuis l'interface web de Mornye.
+`start_download` est le seul outil qui agit sur l'instance ; tous les autres
+sont en lecture seule (pause, reprise et annulation ne sont pas exposées).
+Il prend `url` (piste, album ou playlist) et, en option, `quality` et
+`services`. Sans eux, les réglages enregistrés dans Mornye s'appliquent. Les
+fichiers vont toujours dans le dossier de téléchargement de l'instance : le
+client MCP ne peut pas en choisir un autre.
+
+Le port 3000 n'a **pas d'authentification** : qui peut l'atteindre peut lancer
+des téléchargements. Le garder sur `127.0.0.1` ou derrière un proxy
+authentifié, jamais ouvert directement sur Internet.
 
 ## Configuration
 
